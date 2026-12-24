@@ -138,35 +138,64 @@ def recommend_movies(target, key, top_n=5):
     return [(m, float(score)) for m, score in ranked[:top_n] if score > 0]
 
 
-def show_movie(movie, score=None):
+def show_movie(movie, compact=False):
     title = movie.get("Title", "Unknown movie")
     year = movie.get("Year", "N/A")
-    st.subheader(f"{title} ({year})")
-    left, right = st.columns([1, 3])
-    with left:
-        poster = movie.get("Poster")
-        if poster and poster != "N/A":
-            st.image(poster, width=180)
-    with right:
-        if score is not None:
-            st.caption(f"TF-IDF cosine similarity: {score:.2f} (relative similarity, not a rating)")
-        st.write(f"**IMDb rating:** {movie.get('imdbRating', 'N/A')}")
-        st.write(f"**Genre:** {movie.get('Genre', 'N/A')}")
-        st.write(f"**Cast:** {movie.get('Actors', 'N/A')}")
-        st.write(f"**Director:** {movie.get('Director', 'N/A')}")
-        st.write(f"**Plot:** {movie.get('Plot', 'N/A')}")
+    poster = movie.get("Poster")
+    rating = movie.get("imdbRating", "N/A")
+    genre = movie.get("Genre", "N/A")
+    with st.container(border=True):
+        if compact:
+            if poster and poster != "N/A":
+                st.image(poster, use_container_width=True)
+            st.markdown(f"**{title} ({year})**")
+            st.caption(f"⭐ {rating} / 10  ·  {genre}")
+            with st.expander("Movie details"):
+                st.write(movie.get("Plot", "N/A"))
+                st.write(f"**Cast:** {movie.get('Actors', 'N/A')}")
+                st.write(f"**Director:** {movie.get('Director', 'N/A')}")
+        else:
+            left, right = st.columns([1, 2.5], gap="large")
+            with left:
+                if poster and poster != "N/A":
+                    st.image(poster, use_container_width=True)
+            with right:
+                st.caption("SELECTED MOVIE")
+                st.header(f"{title} ({year})")
+                st.markdown(f":orange-background[⭐ IMDb {rating}/10]")
+                st.markdown(" ".join(f":gray-background[{g.strip()}]" for g in genre.split(",")))
+                st.write(movie.get("Plot", "N/A"))
+                st.caption("DIRECTOR")
+                st.write(movie.get("Director", "N/A"))
+                st.caption("CAST")
+                st.write(movie.get("Actors", "N/A"))
 
 
-st.set_page_config(page_title="Movie Search & Recommender", page_icon="🎬")
-st.title("🎬 Movie Search & Recommendation System")
-st.caption("Search OMDb movies and discover related titles using TF-IDF + cosine similarity.")
+st.set_page_config(page_title="Movie Search & Recommender", page_icon="🎬", layout="wide")
+st.markdown("""
+<style>
+.stApp {background: #101116; color: #f5f5f5;}
+.block-container {max-width: 1150px; padding-top: 3rem; padding-bottom: 3rem;}
+[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 16px;}
+.stButton button {border-radius: 10px; font-weight: 600;}
+.stButton button[kind="primary"] {background: #e50914; color: white; border: none;}
+[data-testid="stImage"] img {border-radius: 10px;}
+</style>
+""", unsafe_allow_html=True)
+st.title("🎬 Movie Explorer")
+st.caption("Find your next favorite movie.")
 key = api_key()
 if not key:
     st.error("Set OMDB_API_KEY in Streamlit secrets or an environment variable.")
     st.stop()
 
-query = st.text_input("Enter a movie title", value="Inception")
-if st.button("Search movies", type="primary"):
+with st.form("movie_search", border=False):
+    search_col, button_col = st.columns([5, 1], vertical_alignment="bottom")
+    with search_col:
+        query = st.text_input("Movie title", placeholder="Search for a movie...", value="Inception")
+    with button_col:
+        submitted = st.form_submit_button("Search", type="primary", use_container_width=True)
+if submitted:
     if not query.strip():
         st.warning("Please enter a movie title.")
     else:
@@ -181,14 +210,13 @@ if st.button("Search movies", type="primary"):
 
 results = st.session_state.get("results", [])
 if results:
-    choices = {f"{m.get('Title', 'Unknown')} ({m.get('Year', 'N/A')}) — {m['imdbID']}": m["imdbID"] for m in results}
-    selected = st.selectbox("Choose a movie", choices, key="movie_selection")
-    selected_id = choices[selected]
+    choices = {m["imdbID"]: f"{m.get('Title', 'Unknown')} ({m.get('Year', 'N/A')})" for m in results}
+    selected_id = st.selectbox("Choose a movie", list(choices), format_func=lambda imdb_id: choices[imdb_id], key="movie_selection")
     details = movie_details(selected_id, key)
     if details:
         show_movie(details)
-        if st.button("Recommend similar movies"):
-            with st.spinner("Collecting candidates and comparing movie metadata..."):
+        if st.button("Recommend Similar Movies", type="primary", use_container_width=True):
+            with st.spinner("Finding movies you might enjoy..."):
                 st.session_state["recommendations"] = recommend_movies(details, key)
                 st.session_state["selected_id"] = selected_id
 
@@ -196,12 +224,13 @@ if results:
         st.header("Movies you might like")
         recommendations = st.session_state["recommendations"]
         if recommendations:
-            for movie, similarity in recommendations:
-                show_movie(movie, similarity)
-                st.divider()
+            columns = st.columns(min(5, len(recommendations)), gap="medium")
+            for column, (movie, _) in zip(columns, recommendations):
+                with column:
+                    show_movie(movie, compact=True)
         else:
             st.info("No suitable similar movies found in the limited OMDb search pool. Try another movie.")
 elif "results" in st.session_state:
     st.warning("No matching movies found. Check spelling and try again.")
 
-st.caption("Note: OMDb offers title search, not a complete recommendation catalog. Similarity results are limited to discoverable titles and are not personalized.")
+st.caption("Movie information provided by OMDb. Recommendations are based on available movie information.")
